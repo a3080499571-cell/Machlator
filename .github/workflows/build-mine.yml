@@ -27,6 +27,16 @@ jobs:
           path: .deps
           key: apk-toolchain-${{ hashFiles('tools/toolchain.py') }}
 
+      - name: A fixed key for this branch (so a new build installs over the last one)
+        run: |
+          mkdir -p work
+          if [ -n "${{ vars.MINE_KEYSTORE }}" ]; then
+            printf '%s' "${{ vars.MINE_KEYSTORE }}" | base64 -d > work/debug.keystore
+            echo "using the kept key"
+          else
+            echo "no kept key; build_apk.py will make one for this run only"
+          fi
+
       - name: Build (self-signed)
         env:
           MACHLATOR_FULL_SPEED: "1"
