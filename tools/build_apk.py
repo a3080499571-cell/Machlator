@@ -39,6 +39,9 @@ OUT_APK = ROOT / "work" / "Machlator.apk"
 VARIANTS = {
     "ludashi": ("com.ludashi.benchmark", "Machlator LD", "ld", ROOT / "work" / "Machlator-ludashi.apk"),
     "pubg": ("com.tencent.ig", "Machlator PG", "pg", ROOT / "work" / "Machlator-pubg.apk"),
+    # A normal build that installs beside the store app: own package name, own label, the ordinary icon, and no
+    # white-listing name (not a benchmark package): the phone treats it like any ordinary app.
+    "mine": ("com.K1rAQu.Machlator.mine", "Machlator Mine", "", ROOT / "work" / "Machlator-mine.apk"),
 }
 # Object files and dependency lists survive between builds (WORK is wiped every time): only translation units whose
 # source, headers or flags changed are compiled again.
@@ -378,11 +381,12 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
             if n != 1:
                 raise SystemExit(f"android:label of <application> not found in {MANIFEST}")
         icon = VARIANTS[tag][2]
-        text, n_icon = re.subn(r'android:icon="@mipmap/ic_launcher"', f'android:icon="@mipmap/ic_launcher_{icon}"', text)
-        text, n_round = re.subn(r'android:roundIcon="@mipmap/ic_launcher_round"',
-                                f'android:roundIcon="@mipmap/ic_launcher_{icon}_round"', text)
-        if n_icon != 1 or n_round != 1:
-            raise SystemExit(f"expected android:icon and android:roundIcon in {MANIFEST}")
+        if icon:   # an empty suffix keeps the ordinary icon (a variant with no name of its own)
+            text, n_icon = re.subn(r'android:icon="@mipmap/ic_launcher"', f'android:icon="@mipmap/ic_launcher_{icon}"', text)
+            text, n_round = re.subn(r'android:roundIcon="@mipmap/ic_launcher_round"',
+                                    f'android:roundIcon="@mipmap/ic_launcher_{icon}_round"', text)
+            if n_icon != 1 or n_round != 1:
+                raise SystemExit(f"expected android:icon and android:roundIcon in {MANIFEST}")
         manifest = WORK / f"AndroidManifest.{tag}.xml"
         manifest.write_text(text, encoding="utf-8")
         extra = ["--rename-manifest-package", package]

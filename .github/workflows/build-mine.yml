@@ -8,9 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: "Also build the renamed variant (installs beside the store build)"
-        type: boolean
-        default: true
+        description: "Which variant: mine (normal package), ludashi, pubg, or none"
+        type: choice
+        default: mine
+        options:
+          - mine
+          - ludashi
+          - pubg
+          - none
 
 permissions:
   contents: read
@@ -43,7 +48,9 @@ jobs:
           MACHLATOR_PINNED_KOTLIN: "1"
         run: |
           args="--keep-version --accept-licenses"
-          if [ "${{ inputs.variant }}" = "true" ]; then args="$args --ludashi"; fi
+          case "${{ inputs.variant }}" in
+            mine|ludashi|pubg) args="$args --${{ inputs.variant }}" ;;
+          esac
           python3 tools/build_apk.py $args
 
       - name: Name the APKs
@@ -51,6 +58,7 @@ jobs:
           mkdir -p out
           cp work/Machlator.apk out/Machlator-mine.apk
           if [ -f work/Machlator-ludashi.apk ]; then cp work/Machlator-ludashi.apk out/Machlator-ludashi-mine.apk; fi
+          if [ -f work/Machlator-mine.apk ]; then cp work/Machlator-mine.apk out/Machlator-normal-mine.apk; fi
           sha256sum out/*.apk
 
       - uses: actions/upload-artifact@v4

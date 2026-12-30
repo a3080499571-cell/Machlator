@@ -104,12 +104,6 @@ bool open_library()
     return true;
 }
 
-// Diagnostic: prints how many host->guest calls the process made (libocerz.so's counter).
-void report_calls()
-{
-    if (g_lib.ocerz_mlr_report_calls) g_lib.ocerz_mlr_report_calls();
-}
-
 // a variable of the library
 template <typename T> T* library_variable([[maybe_unused]] T* linked, [[maybe_unused]] const char* name)
 {
@@ -433,6 +427,12 @@ const Special kSpecial[] = {
 };
 
 }  // namespace
+
+// Diagnostic: prints how many host->guest calls the process made (libocerz.so's counter).
+void report_calls()
+{
+    if (g_lib.ocerz_mlr_report_calls) g_lib.ocerz_mlr_report_calls();
+}
 
 namespace detail {
 
