@@ -1,0 +1,50 @@
+# A self-signed debug APK of this branch, for a change that must be tried on a phone before a PR:
+# builds with build_apk.py (which makes its own work/debug.keystore when there is none) and uploads the
+# artifact.  Nothing secret is used: the key is generated on the runner, so the APK installs beside the
+# store build only under a variant package name (--ludashi -> com.ludashi.benchmark).
+name: Build mine (self-signed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Also build the renamed variant (installs beside the store build)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain cache (JDK, Kotlin, Android SDK / NDK)
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: apk-toolchain-${{ hashFiles('tools/toolchain.py') }}
+
+      - name: Build (self-signed)
+        env:
+          MACHLATOR_FULL_SPEED: "1"
+          MACHLATOR_PINNED_KOTLIN: "1"
+        run: |
+          args="--keep-version --accept-licenses"
+          if [ "${{ inputs.variant }}" = "true" ]; then args="$args --ludashi"; fi
+          python3 tools/build_apk.py $args
+
+      - name: Name the APKs
+        run: |
+          mkdir -p out
+          cp work/Machlator.apk out/Machlator-mine.apk
+          if [ -f work/Machlator-ludashi.apk ]; then cp work/Machlator-ludashi.apk out/Machlator-ludashi-mine.apk; fi
+          sha256sum out/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: machlator-mine
+          path: out/*.apk
+          if-no-files-found: error
