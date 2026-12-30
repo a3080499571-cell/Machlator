@@ -2993,6 +2993,14 @@ bool run_game_main(loader::LoadedImage* main_img, const std::string& exe_path, c
     // pthread_get_stackaddr_np): they are this mapping's, not the thread's original stack.
     uint8_t* const stack_lo = static_cast<uint8_t*>(stack_mem) + stack_pg;
     darwin::set_thread_stack_override(stack_lo, static_cast<size_t>(stack_top - reinterpret_cast<uintptr_t>(stack_lo)));
+    // Ahead of time (MACHLATOR_X86_AOT=1): translate what these images are entered at into the store before the
+    // program runs, so its first launch finds the blocks there. Off by default: a test switch for now.
+    if (x86::active() && std::getenv("MACHLATOR_X86_AOT") && std::strcmp(std::getenv("MACHLATOR_X86_AOT"), "1") == 0) {
+        std::vector<uint64_t> seed;
+        std::vector<x86::AotRange> ranges;
+        dyld.for_each_image([&](loader::LoadedImage& img) { x86::aot_seed_from_image(img, seed, ranges); });
+        x86::translate_ahead(std::move(seed), std::move(ranges));
+    }
     mlr_call_on_stack(&start, &run_game_on_stack, reinterpret_cast<void*>(stack_top));
     darwin::set_thread_stack_override(nullptr, 0);
     ret = start.ret;

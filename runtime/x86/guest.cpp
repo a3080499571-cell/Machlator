@@ -19,6 +19,12 @@
 #include "../loader/tls_manager.hpp"
 #include "../objc/objc_runtime.hpp"
 #include "../third_party/aarchx/include/ocerz/mlr.h"
+#include "../third_party/aarchx/include/ocerz/jit.h"
+#include "../third_party/aarchx/include/ocerz/vm.h"
+#include "../third_party/aarchx/include/ocerz/tcache.h"
+#include "aot_seed.hpp"
+#include "../loader/macho_functions.hpp"
+#include "../loader/macho_mapper.hpp"
 #include "exceptions.hpp"
 
 extern "C" machlator::objc::IMP mlr_objc_lookup_imp(machlator::objc::ObjcObject* self, machlator::objc::SEL op);
@@ -49,7 +55,7 @@ constexpr const char* kTag = "MLR_X86";
     X(ocerz_host_msgsend) X(ocerz_host_msgsend_stret) X(ocerz_host_msgsend_fpret) X(ocerz_host_msgsend_super2)        \
     X(ocerz_host_msgsend_super2_stret) X(ocerz_host_msgsend_super) X(ocerz_host_msgsend_super_stret)                  \
     X(ocerz_host_msgsend_fixup) X(ocerz_host_msgsend_stret_fixup) X(ocerz_host_msgsend_super2_fixup)          \
-    X(ocerz_mlr_report_calls)
+    X(ocerz_mlr_report_calls) X(ocerz_jit_aot) X(ocerz_vm_process)
 struct Library {
 #define X(name) decltype(&::name) name = nullptr;
     MLR_X86_LIBRARY(X)
@@ -432,6 +438,30 @@ const Special kSpecial[] = {
 void report_calls()
 {
     if (g_lib.ocerz_mlr_report_calls) g_lib.ocerz_mlr_report_calls();
+}
+
+// Ahead of time: translate the code the images about to run are entered at, so that the first launch of this
+// program finds the blocks in the translation store instead of translating them. seed: code entries; ranges:
+// the code sections the walk may follow (see aot_seed.hpp). A no-op when the store is off.
+void translate_ahead(std::vector<uint64_t> seed, std::vector<AotRange> ranges)
+{
+    if (!g_lib.ocerz_jit_aot || !g_lib.ocerz_vm_process) return;
+    OcerzVM* const vm = g_lib.ocerz_vm_process();
+    if (!vm) return;
+    std::vector<AotRange> rng = ranges;
+    std::vector<uint64_t> flat;
+    flat.reserve(rng.size() * 2);
+    for (const AotRange& r : rng) { flat.push_back(r.lo); flat.push_back(r.hi); }
+    OcerzJitAotStats st{};
+    /* One profile entry whose rip bits are zero: aot_walk walks the seeds in the plain memory model only and
+       does not switch the process to ordered (npseed == 0 would). */
+    const uint64_t pseed[1] = { OCERZ_TC_PROF_PLAIN };
+    const int rc = g_lib.ocerz_jit_aot(vm, seed.data(), seed.size(), reinterpret_cast<const uint64_t (*)[2]>(flat.data()),
+                                       static_cast<int>(rng.size()), pseed, 1, &st);
+    MLR_LOGI(kTag, "AOT: rc=%d seed=%zu ranges=%zu blocks=%llu saved=%llu present=%llu failed=%llu models=%d full=%d %llu ms",
+             rc, seed.size(), rng.size(), (unsigned long long)st.blocks, (unsigned long long)st.saved,
+             (unsigned long long)st.present, (unsigned long long)st.failed, st.models, st.full,
+             (unsigned long long)st.ms);
 }
 
 namespace detail {
