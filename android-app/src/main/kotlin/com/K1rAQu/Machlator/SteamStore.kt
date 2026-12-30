@@ -86,8 +86,11 @@ object SteamStore {
      * (0.5.59): the branches. A list of an older version is used as it is and read from Steam again at the next opening of
      * the tab ([outdated]).
      */
-    private const val LIBRARY_MAGIC = "machlator-steam-library 7"
-    private val LIBRARY_OLDER = setOf("machlator-steam-library 5", "machlator-steam-library 6")
+    private const val LIBRARY_MAGIC = "machlator-steam-library 8"
+    private val LIBRARY_OLDER = setOf("machlator-steam-library 5", "machlator-steam-library 6", "machlator-steam-library 7")
+
+    /** The launcher language the kept list was read in; another one reads the list again (the names would be stale). */
+    private fun listLanguage(): String = SteamOffline.language(L10n.playerLocale())
 
     /** The kept list is of an older version of the launcher: it is read anew when the tab opens. */
     @Volatile var outdated = false; private set
@@ -96,7 +99,7 @@ object SteamStore {
     private fun packed(l: SteamSession.Launch) = listOf(l.app, l.description, l.type, l.branch).joinToString("|") { clean(it).replace('|', ' ').replace(';', ' ') }
 
     private fun writeLibrary(ctx: Context) {
-        val sb = StringBuilder("$LIBRARY_MAGIC\t${clean(account ?: "")}\t$updatedAt\t$gamesOnAccount\n")
+        val sb = StringBuilder("$LIBRARY_MAGIC\t${clean(account ?: "")}\t$updatedAt\t$gamesOnAccount\t${listLanguage()}\n")
         for (g in games + addOns) {
             sb.append(g.appId).append('\t').append(clean(g.name)).append('\t').append(clean(g.osExtended)).append('\t').append(clean(g.osList)).append('\t')
             sb.append(g.depots.joinToString(";") { d -> listOf(d.id, d.os, d.arch, d.bytes, d.language, d.manifestId, d.dlcAppId, d.fromAppId, SteamSession.packBuilds(d.builds)).joinToString("|") })
@@ -116,7 +119,7 @@ object SteamStore {
             val lines = f.readLines()
             val head = lines.firstOrNull()?.split('\t') ?: return
             if (head.size < 4 || head[0] != LIBRARY_MAGIC && head[0] !in LIBRARY_OLDER || head[1] != (account ?: "")) return
-            outdated = head[0] != LIBRARY_MAGIC
+            outdated = head[0] != LIBRARY_MAGIC || (head.size > 4 && head[4] != listLanguage())
             val list = ArrayList<SteamSession.Game>()
             for (line in lines.drop(1)) {
                 val p = line.split('\t')
@@ -193,7 +196,7 @@ object SteamStore {
         var mine: SteamSession? = null
         val givenUp = { mine != null && session !== mine }  // the sign-in was cancelled, or another took its place
         val kept = SteamHost.serverFile(ctx)
-        val found = SteamCm.connect({ server -> SteamSession(server, ::log).also { mine = it; session = it }.begin() },
+        val found = SteamCm.connect({ server -> SteamSession(server, SteamOffline.language(L10n.playerLocale()), ::log).also { mine = it; session = it }.begin() },
             SteamCm.remembered(kept), listOf({ SteamCm.reachable() }, SteamCm::directory), ::log, givenUp)
         if (found == null || givenUp()) {
             found?.attempt?.close()

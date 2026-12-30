@@ -42,6 +42,8 @@ import java.util.concurrent.TimeoutException
  * scanning a code with the Steam mobile app or with a name and password the player types (passed to the library, never stored), and what is kept afterwards is the refresh token Steam issues.
  */
 class SteamSession(/** The server to connect to ([SteamCm]); null = the one Steam names. */ private val server: String? = null,
+                   /** Steam's name of the launcher's language, for the "name_localized" of Steam's descriptions; "" = the plain name. */
+                   private val language: String = "",
                    private val log: (String) -> Unit = {}) : SteamCm.Attempt {
 
     /** A depot of an app: a set of files for some platform. */
@@ -353,7 +355,7 @@ class SteamSession(/** The server to connect to ([SteamCm]); null = the one Stea
         for (part in appIds.chunked(200)) {
             val tokens = apps.picsGetAccessTokens(part, emptyList()).toFuture().get(timeoutSec, TimeUnit.SECONDS).appTokens
             val set = apps.picsGetProductInfo(part.map { PICSRequest(it, tokens[it] ?: 0L) }, emptyList()).toFuture().get(timeoutSec, TimeUnit.SECONDS)
-            for (cb in set.results) for (app in cb.apps.values) game(app.id, app.keyValues)?.let { out += it }
+            for (cb in set.results) for (app in cb.apps.values) game(app.id, app.keyValues, language)?.let { out += it }
         }
         return out
     }
@@ -496,8 +498,11 @@ class SteamSession(/** The server to connect to ([SteamCm]); null = the one Stea
          * Every game is described as its public branch has it, its newest build (user, 2026-12-11: the launcher is general;
          * 0.3.26 held Cyberpunk 2077 at the branch "2_5_old"); another one is the player's choice ([Game.on]).
          */
-        fun game(appId: Int, kv: KeyValue): Game? {
-            val name = text(kv, "common", "name")
+        fun game(appId: Int, kv: KeyValue, language: String = ""): Game? {
+            // Steam keeps a localized name beside the plain one ("name_localized" { "schinese" "黑神话：悟空" ... });
+            // the launcher's own language picks it, and the plain name is the fallback when there is none.
+            val localized = if (language.isEmpty()) "" else text(kv, "common", "name_localized", language)
+            val name = localized.ifEmpty { text(kv, "common", "name") }
             if (name.isEmpty()) return null
             val open = branches(kv)
             val depots = ArrayList<Depot>()

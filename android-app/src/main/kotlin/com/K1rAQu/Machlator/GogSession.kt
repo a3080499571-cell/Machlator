@@ -187,6 +187,26 @@ class GogSession(private val log: (String) -> Unit = {}) {
     fun refresh(t: Tokens): Tokens = tokensFrom(json(http(
         "$TOKEN_URL?client_id=$CLIENT_ID&client_secret=$CLIENT_SECRET&grant_type=refresh_token&refresh_token=${enc(t.refresh)}", null)))
 
+    /**
+     * The names of [ids] in [locale] (a tag like "zh-Hans"), for the games in the list: GOG's own product names, which
+     * follow the locale; the plain name of the account's list is kept when one is missing. Empty when nothing came.
+     */
+    fun localizedTitles(ids: Collection<String>, locale: String): Map<String, String> {
+        if (ids.isEmpty() || locale.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>()
+        for (part in ids.distinct().chunked(50)) {
+            val raw = runCatching { http("https://api.gog.com/products?ids=${part.joinToString(",")}&locale=${enc(locale)}", null) }
+                .onFailure { log("gog: localized names: $it") }.getOrNull() ?: continue
+            val arr = runCatching { Json.parseToJsonElement(String(raw, Charsets.UTF_8)) as? JsonArray }.getOrNull() ?: continue
+            for (el in arr) {
+                val o = el as? JsonObject ?: continue
+                val id = o.str("id"); val title = o.str("title").trim()
+                if (id.isNotEmpty() && title.isNotEmpty()) out[id] = title
+            }
+        }
+        return out
+    }
+
     /** The account's games, every page of GOG's list. */
     fun library(t: Tokens): List<Game> {
         val out = ArrayList<Game>()

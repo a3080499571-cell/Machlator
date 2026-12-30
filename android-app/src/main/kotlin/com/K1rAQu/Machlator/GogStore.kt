@@ -164,7 +164,10 @@ object GogStore {
                 }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { account = it; prefs(app).edit().putString("name", it).apply() }
                 val all = session.library(t)
                 owned = runCatching { session.owned(t) }.onFailure { log("owned: $it") }.getOrDefault(emptySet())
-                games = all.sortedBy { it.title.lowercase() }
+                // The names follow the launcher's language (GOG's product names do); a game with none keeps the plain name.
+                val names = runCatching { session.localizedTitles(all.map { it.id }, StoreLocale.gog(L10n.playerLocale())) }.getOrDefault(emptyMap())
+                games = all.map { g -> names[g.id]?.takeIf { it.isNotEmpty() }?.let { GogSession.Game(g.id, it, g.mac, g.image) } ?: g }
+                    .sortedBy { it.title.lowercase() }
                 outdated = false
                 gamesOnAccount = all.size
                 updatedAt = System.currentTimeMillis()
@@ -194,7 +197,9 @@ object GogStore {
      * its file list shows ("" for none). GOG declares no processor: this is the only source. [notes] and [rule] as in
      * [SteamStore.Checked].
      */
-    class Checked(val key: String, val result: Int, val wrapper: String, val evidence: String, val notes: String = "", val rule: Int = 1)
+    class Checked(val key: String, val result: Int, val wrapper: String, val evidence: String, val notes: String = "", val rule: Int = 1,
+                  /** What the Mac build takes on disk (its file list), 0 when not known. */
+                  val bytes: Long = 0)
 
     private val verified = java.util.concurrent.ConcurrentHashMap<String, Checked>()
     /** Games whose look failed in this run of the app, with the error: listed as not checked. */
@@ -213,24 +218,25 @@ object GogStore {
             if (f.isFile) for (line in f.readLines()) {
                 val p = line.split('\t')
                 if (p.size < 3) continue
-                val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1)
+                val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1,
+                    p.getOrNull(7)?.toLongOrNull() ?: 0L)
                 // What the older rules could not judge is not believed: looked at again ("none": no build at all).
                 if (StoreListing.believed(c.result, c.wrapper, c.rule) || c.key == "none") verified[p[0]] = c
             }
         }.onFailure { log("processor cache: $it") }
     }
 
-    private fun remember(ctx: Context, g: GogSession.Game, key: String, look: StoreDownload.Look) =
-        remember(ctx, g, key, look.result, look.wrapper, look.reason, look.notes)
+    private fun remember(ctx: Context, g: GogSession.Game, key: String, look: StoreDownload.Look, bytes: Long = 0) =
+        remember(ctx, g, key, look.result, look.wrapper, look.reason, look.notes, bytes)
 
-    private fun remember(ctx: Context, g: GogSession.Game, key: String, result: Int, wrapper: WrapperCheck.Found?, reason: String = "", notes: String = "") {
+    private fun remember(ctx: Context, g: GogSession.Game, key: String, result: Int, wrapper: WrapperCheck.Found?, reason: String = "", notes: String = "", bytes: Long = 0) {
         failures.remove(g.id)
-        verified[g.id] = Checked(key, result, wrapper?.kind ?: "", clean(wrapper?.evidence?.joinToString("; ") ?: reason), notes, StoreListing.RULE)
+        verified[g.id] = Checked(key, result, wrapper?.kind ?: "", clean(wrapper?.evidence?.joinToString("; ") ?: reason), notes, StoreListing.RULE, bytes)
         synchronized(verified) {
             runCatching {
                 val tmp = File(archFile(ctx).path + ".tmp")
                 tmp.writeText(verified.entries.joinToString("") { (id, c) ->
-                    "$id\t${c.key}\t${c.result}\t${c.wrapper}\t${c.evidence}\t${c.notes}\t${c.rule}\n"
+                    "$id\t${c.key}\t${c.result}\t${c.wrapper}\t${c.evidence}\t${c.notes}\t${c.rule}\t${c.bytes}\n"
                 })
                 tmp.renameTo(archFile(ctx))
             }
@@ -241,6 +247,9 @@ object GogStore {
     fun wrapperOf(g: GogSession.Game): String? = verified[g.id]?.wrapper?.takeIf { it.isNotEmpty() }
 
     fun notesOf(g: GogSession.Game): String = verified[g.id]?.notes.orEmpty()
+
+    /** What the game's Mac build takes on disk, from the kept look; 0 when not known yet. */
+    fun bytesOf(g: GogSession.Game): Long = verified[g.id]?.bytes ?: 0L
 
     /**
      * How the game stands on this phone ([StoreListing.state]); null for a game that is not one for the Mac: GOG does
@@ -295,7 +304,7 @@ object GogStore {
                                         if (!g.mac) log("processor: ${g.id} ${g.title}: GOG does not mark it for Mac, but has the Mac build ${from.build?.version}")
                                         val gog = session.plan(from.product, g.title, File(app.cacheDir, "gog_probe"), File(app.cacheDir, "gog_probe.journal"), owned) { valid(app) }
                                         val look = StoreDownload(gog, ::log).look(gog.plan)
-                                        remember(app, g, key, look)
+                                        remember(app, g, key, look, gog.plan.bytes)
                                         log("processor: ${g.id} ${g.title}: ${look.describe()}")
                                     }
                                 }
@@ -345,7 +354,7 @@ object GogStore {
             val look = runCatching { down.look(gog.plan) }.onFailure { log("executable: $it") }.getOrNull()
             val exe = look?.exe
             val wrapper = if (look != null) look.wrapper else gog.plan.wrapper
-            if (look != null) { log("prepare: ${game.title}: ${look.describe()}"); remember(app, game, gog.build.id, look); onArch?.invoke() }
+            if (look != null) { log("prepare: ${game.title}: ${look.describe()}"); remember(app, game, gog.build.id, look, gog.plan.bytes); onArch?.invoke() }
             if (adopt) {
                 prep?.stage(StorePrep.Stage.EXISTING)
                 val (finished, _) = down.adoptExisting(gog.plan, { d, t -> prep?.progress(d, t) }, { prep?.cancelled == true })

@@ -35,9 +35,11 @@ object EpicStore {
     @Volatile var gamesOnAccount = 0; private set
     @Volatile var updatedAt = 0L; private set
     @Volatile var refreshing = false; private set
+    /** The kept list was read in another language: the tab reads it again at its next opening. */
+    @Volatile var outdated = false; private set
     @Volatile var onChange: (() -> Unit)? = null
 
-    private val session = EpicSession(::log)
+    private val session = EpicSession(::log) { StoreLocale.epic(L10n.playerLocale()) }
     private var loaded = false
     private val logLines = ArrayList<String>()
     /** The access token of this process; the refresh token is in [authFile]. */
@@ -131,6 +133,8 @@ object EpicStore {
             val head = lines.firstOrNull()?.split('\t') ?: return
             // Version 1 (0.1.79) kept only games the Mac list named, which was none: read again.
             if (head.size < 4 || head[0] != LIBRARY_HEAD || head[1] != (kept?.accountId ?: "")) return
+            // A list read in another language carries the old names: the tab reads it again at its next opening.
+            if (head.size > 4 && head[4] != StoreLocale.epic(L10n.playerLocale())) { outdated = true; return }
             games = lines.drop(1).mapNotNull { val q = it.split('\t'); if (q.size < 7) null else
                 EpicSession.Game(q[0], q[1], q[2], q[3], q[4], q[5], q[6].toIntOrNull() ?: EpicSession.MAC_UNKNOWN) }
             updatedAt = head[2].toLongOrNull() ?: 0L
@@ -211,7 +215,8 @@ object EpicStore {
                 games = list.sortedBy { it.title.lowercase() }
                 gamesOnAccount = total
                 updatedAt = System.currentTimeMillis()
-                val sb = StringBuilder("$LIBRARY_HEAD\t${t.accountId}\t$updatedAt\t$gamesOnAccount\n")
+                outdated = false
+                val sb = StringBuilder("$LIBRARY_HEAD\t${t.accountId}\t$updatedAt\t$gamesOnAccount\t${StoreLocale.epic(L10n.playerLocale())}\n")
                 for (g in games) sb.append(clean(g.appName)).append('\t').append(clean(g.namespace)).append('\t').append(clean(g.catalogItemId))
                     .append('\t').append(clean(g.title)).append('\t').append(clean(g.image)).append('\t').append(clean(g.build))
                     .append('\t').append(g.mac).append('\n')
@@ -232,7 +237,9 @@ object EpicStore {
     // ---------------------------------------------------------------- the processor, read from the games' files
 
     /** A kept look at a game's Mac build: the build, the processor ([SteamSession.MAC_ARM] ...), the wrapper ("" for none). */
-    class Checked(val key: String, val result: Int, val wrapper: String, val evidence: String = "", val notes: String = "", val rule: Int = 1)
+    class Checked(val key: String, val result: Int, val wrapper: String, val evidence: String = "", val notes: String = "", val rule: Int = 1,
+                  /** What the Mac build takes on disk (its manifest), 0 when not known. */
+                  val bytes: Long = 0)
 
     private val verified = java.util.concurrent.ConcurrentHashMap<String, Checked>()
     /** Games whose look failed in this run of the app, with the error: listed as not checked. */
@@ -251,23 +258,24 @@ object EpicStore {
             if (f.isFile) for (line in f.readLines()) {
                 val p = line.split('\t')
                 if (p.size < 3) continue
-                val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1)
+                val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1,
+                    p.getOrNull(7)?.toLongOrNull() ?: 0L)
                 // What the older rules could not judge is not believed: looked at again.
                 if (StoreListing.believed(c.result, c.wrapper, c.rule)) verified[p[0]] = c
             }
         }.onFailure { log("processor cache: $it") }
     }
 
-    private fun remember(ctx: Context, g: EpicSession.Game, key: String, look: StoreDownload.Look) =
-        remember(ctx, g, key, look.result, look.wrapper, look.reason, look.notes)
+    private fun remember(ctx: Context, g: EpicSession.Game, key: String, look: StoreDownload.Look, bytes: Long = 0) =
+        remember(ctx, g, key, look.result, look.wrapper, look.reason, look.notes, bytes)
 
-    private fun remember(ctx: Context, g: EpicSession.Game, key: String, result: Int, wrapper: WrapperCheck.Found?, reason: String = "", notes: String = "") {
+    private fun remember(ctx: Context, g: EpicSession.Game, key: String, result: Int, wrapper: WrapperCheck.Found?, reason: String = "", notes: String = "", bytes: Long = 0) {
         failures.remove(g.appName)
-        verified[g.appName] = Checked(key, result, wrapper?.kind ?: "", clean(wrapper?.evidence?.joinToString("; ") ?: reason), notes, StoreListing.RULE)
+        verified[g.appName] = Checked(key, result, wrapper?.kind ?: "", clean(wrapper?.evidence?.joinToString("; ") ?: reason), notes, StoreListing.RULE, bytes)
         synchronized(verified) {
             runCatching {
                 writeAtomically(archFile(ctx), verified.entries.joinToString("") { (id, c) ->
-                    "$id\t${c.key}\t${c.result}\t${c.wrapper}\t${c.evidence}\t${c.notes}\t${c.rule}\n"
+                    "$id\t${c.key}\t${c.result}\t${c.wrapper}\t${c.evidence}\t${c.notes}\t${c.rule}\t${c.bytes}\n"
                 })
             }
         }
@@ -277,6 +285,9 @@ object EpicStore {
     fun wrapperOf(g: EpicSession.Game): String? = verified[g.appName]?.wrapper?.takeIf { it.isNotEmpty() }
 
     fun notesOf(g: EpicSession.Game): String = verified[g.appName]?.notes.orEmpty()
+
+    /** What the game's Mac build takes on disk, from the kept look; 0 when not known yet. */
+    fun bytesOf(g: EpicSession.Game): Long = verified[g.appName]?.bytes ?: 0L
 
     /**
      * How the game stands on this phone ([StoreListing.state]); null for a game that is not one for the Mac (the list
@@ -318,7 +329,7 @@ object EpicStore {
                                     looked.incrementAndGet()
                                     val epic = session.plan(g, File(app.cacheDir, "epic_probe"), File(app.cacheDir, "epic_probe.journal"), valid(app))
                                     val look = StoreDownload(epic, ::log).look(epic.plan)
-                                    remember(app, g, epic.buildVersion, look)
+                                    remember(app, g, epic.buildVersion, look, epic.plan.bytes)
                                     log("processor: ${g.appName} ${g.title}: ${look.describe()}")
                                 }
                             } catch (e: EpicSession.NoMacBuild) {
@@ -364,7 +375,7 @@ object EpicStore {
             val look = runCatching { down.look(epic.plan) }.onFailure { log("executable: $it") }.getOrNull()
             val exe = look?.exe
             val wrapper = if (look != null) look.wrapper else epic.plan.wrapper
-            if (look != null) { log("prepare: ${game.title}: ${look.describe()}"); remember(app, game, epic.buildVersion, look); onArch?.invoke() }
+            if (look != null) { log("prepare: ${game.title}: ${look.describe()}"); remember(app, game, epic.buildVersion, look, epic.plan.bytes); onArch?.invoke() }
             if (adopt) {
                 prep?.stage(StorePrep.Stage.EXISTING)
                 val (finished, _) = down.adoptExisting(epic.plan, { d, tt -> prep?.progress(d, tt) }, { prep?.cancelled == true })
@@ -449,7 +460,8 @@ object EpicStore {
     fun launchArguments(ctx: Context, inst: Installed): List<String> {
         val t = valid(ctx.applicationContext)
         val code = session.exchangeCode(t)
-        val locale = java.util.Locale.getDefault().toLanguageTag().ifEmpty { "en-US" }
+        // Epic's launcher calls its Chinese zh-Hans (EOS locale code) in the -epiclocale argument.
+        val locale = StoreLocale.epicLaunch(L10n.playerLocale())
         log("launch: ${inst.appName}: exchange code issued")
         return listOf(
             "-AUTH_LOGIN=unused",
@@ -466,5 +478,5 @@ object EpicStore {
     }
 
     private const val PARALLEL = 3
-    private const val LIBRARY_HEAD = "machlator-epic-library 2"
+    private const val LIBRARY_HEAD = "machlator-epic-library 3"
 }

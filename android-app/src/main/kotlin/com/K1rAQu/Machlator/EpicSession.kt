@@ -27,7 +27,9 @@ import java.util.zip.Inflater
  * ends on an address whose text is a small JSON object with a one-time "authorizationCode", exchanged here for tokens.
  * Only the refresh token is kept on disk (with its expiry); the access token lives in memory.
  */
-class EpicSession(private val log: (String) -> Unit = {}) {
+class EpicSession(private val log: (String) -> Unit = {},
+                  /** The language the catalog is asked in (a tag like "zh-CN"); the launcher's own. */
+                  private val locale: () -> String = { StoreLocale.FALLBACK }) {
 
     class Tokens(val access: String, val accessExpiresAt: Long, val refresh: String, val refreshExpiresAt: Long,
                  val accountId: String, val displayName: String)
@@ -207,7 +209,7 @@ class EpicSession(private val log: (String) -> Unit = {}) {
     private fun catalog(namespace: String, ids: Collection<String>, t: Tokens): Map<String, CatalogItem> {
         if (ids.isEmpty()) return emptyMap()
         val url = "$CATALOG_URL/namespace/${enc(namespace)}/bulk/items?" + ids.joinToString("&") { "id=${enc(it)}" } +
-            "&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US"
+            "&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=${enc(locale())}"
         val o = obj(request(url, t.access))
         return o.mapNotNull { (id, v) ->
             val item = v as? JsonObject ?: return@mapNotNull null

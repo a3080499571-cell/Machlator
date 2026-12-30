@@ -94,7 +94,9 @@ class StoreTab(
         override fun refresh() = GogStore.refresh(activity)
         override fun signOut() { GogStore.signOut(activity); forgetPages() }
         override fun games() = GogStore.games.map { g ->
-            Entry(g.id, g.title, GogStore.stateOf(g), false, { GogStore.wrapperOf(g) }, { GogStore.notesOf(g) }, { listOfNotNull(g.pictureUrl) }, { "" },
+            val bytes = GogStore.bytesOf(g)
+            Entry(g.id, g.title, GogStore.stateOf(g), false, { GogStore.wrapperOf(g) }, { GogStore.notesOf(g) }, { listOfNotNull(g.pictureUrl) },
+                { if (bytes > 0) gb(bytes) else "" },
                 install = { askInstallGog(g, null) }, manage = { { repairGog(g) } })
         }
     }
@@ -112,7 +114,9 @@ class StoreTab(
         override fun refresh() = EpicStore.refresh(activity)
         override fun signOut() { EpicStore.signOut(activity); forgetPages() }
         override fun games() = EpicStore.games.map { g ->
-            Entry(g.appName, g.title, EpicStore.stateOf(g), false, { EpicStore.wrapperOf(g) }, { epicNotes(EpicStore.notesOf(g)) }, { g.pictureUrls }, { "" },
+            val bytes = EpicStore.bytesOf(g)
+            Entry(g.appName, g.title, EpicStore.stateOf(g), false, { EpicStore.wrapperOf(g) }, { epicNotes(EpicStore.notesOf(g)) }, { g.pictureUrls },
+                { if (bytes > 0) gb(bytes) else "" },
                 install = { askInstallEpic(g, null) }, manage = { null })
         }
     }
@@ -155,7 +159,8 @@ class StoreTab(
             else if (SteamStore.updatedAt != 0L) SteamStore.checkProcessors(activity)
             if (GogStore.outdated) GogStore.refresh(activity)
             else if (GogStore.updatedAt != 0L) GogStore.checkProcessors(activity)
-            if (EpicStore.updatedAt != 0L) EpicStore.checkProcessors(activity)
+            if (EpicStore.outdated) EpicStore.refresh(activity)
+            else if (EpicStore.updatedAt != 0L) EpicStore.checkProcessors(activity)
         }
     }
 
@@ -764,7 +769,7 @@ class StoreTab(
     }
 
     /** Steam's name of the phone's language, for a language pack; none for English, which the game itself is. */
-    private fun systemLanguage(): String = SteamOffline.language(Locale.getDefault()).takeIf { it != "english" } ?: ""
+    private fun systemLanguage(): String = SteamOffline.language(L10n.playerLocale()).takeIf { it != "english" } ?: ""
 
     /**
      * Before a game with add-ons or language packs is installed: which of them to take. The choice is kept for the
