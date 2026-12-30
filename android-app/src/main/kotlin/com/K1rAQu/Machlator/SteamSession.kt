@@ -501,7 +501,10 @@ class SteamSession(/** The server to connect to ([SteamCm]); null = the one Stea
         fun game(appId: Int, kv: KeyValue, language: String = ""): Game? {
             // Steam keeps a localized name beside the plain one ("name_localized" { "schinese" "黑神话：悟空" ... });
             // the launcher's own language picks it, and the plain name is the fallback when there is none.
+            // Steam writes the localized name under the language's own key ("schinese"), and for a few apps under a
+            // "sc_" prefixed key ("sc_schinese", Steam China); try both, then the plain name.
             val localized = if (language.isEmpty()) "" else text(kv, "common", "name_localized", language)
+                .ifEmpty { text(kv, "common", "name_localized", "sc_$language") }
             val name = localized.ifEmpty { text(kv, "common", "name") }
             if (name.isEmpty()) return null
             val open = branches(kv)
