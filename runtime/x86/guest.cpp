@@ -19,8 +19,6 @@
 #include "../loader/tls_manager.hpp"
 #include "../objc/objc_runtime.hpp"
 #include "../third_party/aarchx/include/ocerz/mlr.h"
-#include "../third_party/aarchx/include/ocerz/jit.h"
-#include "../third_party/aarchx/include/ocerz/vm.h"
 #include "../third_party/aarchx/include/ocerz/tcache.h"
 #include "aot_seed.hpp"
 #include "../loader/macho_functions.hpp"
@@ -34,6 +32,18 @@ extern "C" machlator::objc::IMP mlr_objc_lookup_super1_imp(machlator::objc::Objc
 namespace machlator::darwin_x86 {
 void register_libcxx_symbols(loader::SymbolResolver& resolver);  // darwin/libcxx_bridge_x86.cpp
 }
+
+// The translator's parts this file names, declared here: jit.h and vm.h pull "ocerz/cpu.h", whose include path is
+// not on the runtime's -I (the translator is a library of its own).
+struct OcerzVM;
+struct OcerzJitAotStats {
+    uint64_t blocks, failed, saved, present, profiled, ms;
+    int models, full;
+};
+extern "C" int ocerz_jit_aot(struct OcerzVM *vm, const uint64_t *seed, size_t nseed,
+                             const uint64_t (*rng)[2], int nrng, const uint64_t *pseed, size_t npseed,
+                             struct OcerzJitAotStats *st);
+extern "C" struct OcerzVM *ocerz_vm_process(void);
 
 namespace machlator::x86 {
 

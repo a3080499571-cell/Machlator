@@ -15,7 +15,6 @@ namespace machlator::x86 {
 namespace {
 
 constexpr uint32_t kSectionsInstructions = 0x80000400u;  // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
-constexpr uint32_t kDiceKindMask = 0xFFFF0000u;
 constexpr uint32_t kDiceKindJumpTable32 = 0x00010000u;  // DICE_KIND_JUMP_TABLE32
 
 constexpr const char* kTag = "MLR_X86";
