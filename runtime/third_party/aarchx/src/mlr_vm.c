@@ -437,9 +437,13 @@ static void level_leave(Level *lv)
     cpu->slow_op = lv->slow_op;
 }
 
-/* Calls the guest function at func. stack_top: where its stack may begin, below everything the outer frames use. */
+/* Diagnostic (diagnostics only, not for a PR): how many host->guest entries a run takes -- the share the callback
+   path can have.  Printed at exit, from ocerz_mlr_report_calls, which the runtime calls on the way out. */
+static unsigned long long g_vmcall_count;
+
 int ocerz_vm_call_abi(OcerzVM *vm, uint64_t func, OcerzGuestCall *call, uint64_t stack_top)
 {
+    __atomic_fetch_add(&g_vmcall_count, 1ull, __ATOMIC_RELAXED);
     OcerzCPU *cpu = t_cpu;
     static const uint8_t args[] = { OCERZ_RDI, OCERZ_RSI, OCERZ_RDX, OCERZ_RCX, OCERZ_R8, OCERZ_R9 };
     Level lv;
@@ -925,4 +929,11 @@ int ocerz_guest_state(void *ctx, uint64_t *rip, uint64_t gpr[16])
     memcpy(gpr, cpu->gpr, sizeof cpu->gpr);
     *rip = ocerz_addr_readable(cpu->gpr[OCERZ_RSP]) ? ocerz_ld(cpu->gpr[OCERZ_RSP], 8) : cpu->rip;
     return 2;
+}
+
+/* Prints how many host->guest entries the process made (diagnostic).  Called from the runtime's exit path. */
+void ocerz_mlr_report_calls(void)
+{
+    ocerz_mlr_logf("host->guest entries (ocerz_vm_call_abi): %llu",
+                   (unsigned long long)__atomic_load_n(&g_vmcall_count, __ATOMIC_RELAXED));
 }

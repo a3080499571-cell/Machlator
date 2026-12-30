@@ -48,7 +48,8 @@ constexpr const char* kTag = "MLR_X86";
     X(ocerz_host_fenv) X(ocerz_mlr_store) X(ocerz_mlr_image) X(ocerz_mlr_store_flush) X(ocerz_mlr_store_report)       \
     X(ocerz_host_msgsend) X(ocerz_host_msgsend_stret) X(ocerz_host_msgsend_fpret) X(ocerz_host_msgsend_super2)        \
     X(ocerz_host_msgsend_super2_stret) X(ocerz_host_msgsend_super) X(ocerz_host_msgsend_super_stret)                  \
-    X(ocerz_host_msgsend_fixup) X(ocerz_host_msgsend_stret_fixup) X(ocerz_host_msgsend_super2_fixup)
+    X(ocerz_host_msgsend_fixup) X(ocerz_host_msgsend_stret_fixup) X(ocerz_host_msgsend_super2_fixup)          \
+    X(ocerz_mlr_report_calls)
 struct Library {
 #define X(name) decltype(&::name) name = nullptr;
     MLR_X86_LIBRARY(X)
@@ -101,6 +102,12 @@ bool open_library()
     if (!all) return false;
 #endif
     return true;
+}
+
+// Diagnostic: prints how many host->guest calls the process made (libocerz.so's counter).
+void report_calls()
+{
+    if (g_lib.ocerz_mlr_report_calls) g_lib.ocerz_mlr_report_calls();
 }
 
 // a variable of the library

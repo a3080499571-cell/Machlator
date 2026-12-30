@@ -134,6 +134,8 @@ inline void note_virtual(const Object* object, R (C::*method)(A...) const)
 
 // The program's own function behind an address callable() made, or the address itself.
 void* program_fn(void* fn);
+// Diagnostic: prints how many host->guest calls the process made.
+void report_calls();
 // A function of the program, as something the runtime can call.
 template <typename R, typename... A>
 inline auto callable(R (*fn)(A...)) -> R (*)(A...)

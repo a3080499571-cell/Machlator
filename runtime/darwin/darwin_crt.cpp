@@ -12,6 +12,7 @@
 #include "guest_pthread.hpp"
 #include "sd_reads.hpp"
 #include "thread_policy.hpp"
+#include "../x86/guest.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -2302,6 +2303,7 @@ void register_darwin_symbols(
     reg("_exit", +[](int code) {
         end_fork_child_on_exit("exit", code);  // the child's part of a fork ends here, the process does not
         MLR_LOGW("MLR_CRT", "Guest called exit(%d) from %p", code, __builtin_return_address(0));
+        if (machlator::x86::active()) machlator::x86::report_calls();   // diagnostic: host->guest entries so far
         {
             // Who decided to quit: the frame-pointer chain above the call (return addresses as the game's own
             // addresses, like the line above). Civilization VI 1.4.6 left a game it had just loaded through exit(0).
