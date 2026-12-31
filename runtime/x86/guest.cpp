@@ -65,7 +65,7 @@ constexpr const char* kTag = "MLR_X86";
     X(ocerz_host_msgsend) X(ocerz_host_msgsend_stret) X(ocerz_host_msgsend_fpret) X(ocerz_host_msgsend_super2)        \
     X(ocerz_host_msgsend_super2_stret) X(ocerz_host_msgsend_super) X(ocerz_host_msgsend_super_stret)                  \
     X(ocerz_host_msgsend_fixup) X(ocerz_host_msgsend_stret_fixup) X(ocerz_host_msgsend_super2_fixup)          \
-    X(ocerz_mlr_report_calls) X(ocerz_jit_aot) X(ocerz_vm_process)
+    X(ocerz_mlr_report_calls) X(ocerz_jit_aot) X(ocerz_vm_process) X(ocerz_tcache_bytes)
 struct Library {
 #define X(name) decltype(&::name) name = nullptr;
     MLR_X86_LIBRARY(X)
@@ -458,6 +458,14 @@ void translate_ahead(std::vector<uint64_t> seed, std::vector<AotRange> ranges)
     if (!g_lib.ocerz_jit_aot || !g_lib.ocerz_vm_process) return;
     OcerzVM* const vm = g_lib.ocerz_vm_process();
     if (!vm) return;
+    /* Ahead of time only pays off on an empty store: a store that already holds translations gives the same blocks
+       from disk (the ordinary tcache), and once AOT has filled it to half of OCERZ_TCACHE_MAX_MB the store's own
+       room check refuses the call from then on (a store between half and full is reset by nobody). */
+    if (g_lib.ocerz_tcache_bytes && g_lib.ocerz_tcache_bytes() != 0) {
+        MLR_LOGI(kTag, "AOT: skipped, the store already holds %llu MiB",
+                 (unsigned long long)(g_lib.ocerz_tcache_bytes() >> 20));
+        return;
+    }
     std::vector<AotRange> rng = ranges;
     std::vector<uint64_t> flat;
     flat.reserve(rng.size() * 2);
